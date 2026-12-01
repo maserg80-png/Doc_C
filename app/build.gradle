@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ua.docviewer'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ua.docviewer"
+        minSdk 29          // Android 10
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Підписуємо debug-ключем, щоб release-APK можна було одразу встановити
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Жодних залежностей: ні реклами, ні аналітики, ні сторонніх бібліотек.
+dependencies { }

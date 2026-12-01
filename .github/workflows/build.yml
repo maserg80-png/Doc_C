@@ -1,0 +1,31 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk Dokumenty.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dokumenty-apk
+          path: Dokumenty.apk
+      - name: Publish to Releases (direct download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Dokumenty.apk --title "Документи (останнє збирання)" --notes "Завантажте Dokumenty.apk і встановіть на телефон."
