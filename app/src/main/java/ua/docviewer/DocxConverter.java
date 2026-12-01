@@ -17,8 +17,8 @@ import java.util.zip.ZipFile;
 final class DocxConverter {
 
     private static class Box { final StringBuilder buf = new StringBuilder(); }
-    private static final class Para extends Box { String style, align, numId; int ilvl; }
-    private static final class Run extends Box { boolean b, i, u, s; String color, highlight, vert; int sz; }
+    private static final class Para extends Box { String style, align, numId; int ilvl, pi, runCount; }
+    private static final class Run extends Box { boolean b, i, u, s, obj; String color, highlight, vert; int sz, ri = -1; }
     private static final class Td { final StringBuilder buf; final int pos; Td(StringBuilder b, int p) { buf = b; pos = p; } }
 
     private final ZipFile zip;
@@ -37,6 +37,7 @@ final class DocxConverter {
     private final StringBuilder out = new StringBuilder();
     private final Deque<Box> boxes = new ArrayDeque<>();
     private final Deque<Td> tds = new ArrayDeque<>();
+    private int paraIdx, tcIdx, tblIdx;
 
     DocxConverter(ZipFile zip, String docPath) {
         this.zip = zip;
@@ -49,7 +50,8 @@ final class DocxConverter {
         readStyles(Ooxml.findByType(rels, "/styles", dir + "styles.xml"));
         readNumbering(Ooxml.findByType(rels, "/numbering", dir + "numbering.xml"));
         parseBody();
-        return Ooxml.page(CSS, "<div class=\"doc\">" + out + "</div>", null);
+        return Ooxml.page(CSS, "<div class=\"doc\" id=\"doc\">" + out + "</div>",
+                null, "/asset/docx_edit.js");
     }
 
     private static final String CSS =
@@ -231,6 +233,7 @@ final class DocxConverter {
                 String n = p.getName();
                 if (skip > 0) { skip++; continue; }
                 // mc:Fallback дублює вміст mc:Choice; instrText/delText — службовий та видалений текст
+                if (n.equals("w:instrText") && boxes.peek() instanceof Run) ((Run) boxes.peek()).obj = true;
                 if (n.equals("mc:Fallback") || n.equals("w:instrText") || n.equals("w:delText")) { skip = 1; continue; }
                 stack.add(n);
                 int sz = stack.size();
@@ -270,14 +273,25 @@ final class DocxConverter {
                     }
                 } else {
                     switch (n) {
-                        case "w:p": boxes.push(new Para()); break;
-                        case "w:r": boxes.push(new Run()); break;
+                        case "w:p": { Para pa = new Para(); pa.pi = paraIdx++; boxes.push(pa); break; }
+                        case "w:r": {
+                            Run r = new Run();
+                            for (Box bx : boxes) if (bx instanceof Para) { r.ri = ((Para) bx).runCount++; break; }
+                            boxes.push(r);
+                            break;
+                        }
+                        case "w:drawing": case "w:pict": case "w:object": case "mc:AlternateContent":
+                        case "w:fldChar": case "w:footnoteReference": case "w:endnoteReference":
+                        case "w:commentReference": case "w:sym": case "w:ptab": case "w:separator":
+                            if (parent.equals("w:r") && top instanceof Run) ((Run) top).obj = true;
+                            break;
                         case "w:tab": if (parent.equals("w:r")) append("&emsp;"); break;
                         case "w:br": case "w:cr": if (parent.equals("w:r")) append("<br>"); break;
                         case "w:noBreakHyphen": append("-"); break;
                         case "w:hyperlink": {
                             Ooxml.Rel rel = rels.get(Ooxml.attr(p, "r:id"));
-                            if (rel != null && rel.external) append("<a href=\"" + Ooxml.esc(rel.target) + "\">");
+                            if (rel != null && rel.external) append("<a href=\"" + Ooxml.esc(rel.target) + "\" data-rid=\""
+                                    + Ooxml.esc(rel.id) + "\">");
                             else append("<a>");
                             break;
                         }
@@ -287,11 +301,11 @@ final class DocxConverter {
                         }
                         case "a:blip": image(Ooxml.attr(p, "r:embed"), extentCx); break;
                         case "v:imagedata": image(Ooxml.attr(p, "r:id"), 0); break;
-                        case "w:tbl": append("<div class=\"tw\"><table>"); break;
+                        case "w:tbl": append("<div class=\"tw\" data-ti=\"" + (tblIdx++) + "\"><table>"); break;
                         case "w:tr": append("<tr>"); break;
                         case "w:tc": {
                             StringBuilder b = cur();
-                            b.append("<td");
+                            b.append("<td data-tci=\"").append(tcIdx++).append('"');
                             tds.push(new Td(b, b.length()));
                             b.append(">");
                             break;
@@ -335,13 +349,22 @@ final class DocxConverter {
         append("<img src=\"" + Ooxml.zipUrl(rel.target) + "\"" + w + ">");
     }
 
+    /** Точні кольори виділення Word (потрібні, щоб при збереженні повернути назву кольору). */
+    static final String[][] HIGHLIGHTS = {
+            {"yellow", "FFFF00"}, {"green", "00FF00"}, {"cyan", "00FFFF"}, {"magenta", "FF00FF"},
+            {"blue", "0000FF"}, {"red", "FF0000"}, {"darkBlue", "000080"}, {"darkCyan", "008080"},
+            {"darkGreen", "008000"}, {"darkMagenta", "800080"}, {"darkRed", "800000"}, {"darkYellow", "808000"},
+            {"darkGray", "808080"}, {"lightGray", "C0C0C0"}, {"black", "000000"}, {"white", "FFFFFF"}};
+
     private static String highlightCss(String h) {
         if (h == null || h.equals("none")) return null;
-        if (h.equals("darkYellow")) return "olive";
-        return h.toLowerCase(Locale.ROOT);
+        for (String[] e : HIGHLIGHTS) if (e[0].equals(h)) return "#" + e[1];
+        return null;
     }
 
     private static String renderRun(Run r) {
+        if (r.obj) // малюнок/фігура: при редагуванні переноситься як є
+            return "<span data-keep=\"" + r.ri + "\" contenteditable=\"false\">" + r.buf + "</span>";
         if (r.buf.length() == 0) return "";
         StringBuilder st = new StringBuilder();
         if (r.b) st.append("font-weight:bold;");
@@ -375,11 +398,12 @@ final class DocxConverter {
             if (lv != null) pa.ilvl = lv;
         }
         if (pa.numId != null && !pa.numId.equals("0")) {
-            label = "<span>" + Ooxml.esc(listLabel(pa.numId, pa.ilvl)) + "</span>&ensp;";
+            label = "<span class=\"n\" contenteditable=\"false\">" + Ooxml.esc(listLabel(pa.numId, pa.ilvl)) + "&ensp;</span>";
             double pad = 1.6 + Math.max(0, pa.ilvl) * 1.4;
             st.append("padding-left:").append(pad).append("em;text-indent:-1.3em;");
         }
-        String content = pa.buf.length() == 0 && label.isEmpty() ? "&nbsp;" : label + pa.buf;
-        return "<div class=\"" + cls + "\"" + (st.length() > 0 ? " style=\"" + st + "\"" : "") + ">" + content + "</div>";
+        String content = pa.buf.length() == 0 ? label + "<br>" : label + pa.buf;
+        return "<div class=\"" + cls + "\" data-pi=\"" + pa.pi + "\"" + (st.length() > 0 ? " style=\"" + st + "\"" : "")
+                + ">" + content + "</div>";
     }
 }

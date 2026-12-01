@@ -24,6 +24,7 @@ final class XlsxConverter {
 
     private static final class Cell {
         final String text; final boolean num;
+        String raw = "", f; boolean sharedDep;
         Cell(String text, boolean num) { this.text = text; this.num = num; }
     }
 
@@ -32,6 +33,8 @@ final class XlsxConverter {
     private final List<String> shared = new ArrayList<>();
     private final List<Integer> xfNumFmt = new ArrayList<>();
     private final Map<Integer, String> customFmt = new HashMap<>();
+    private StringBuilder curModel;
+    private boolean firstCell;
 
     XlsxConverter(ZipFile zip, String wbPath) {
         this.zip = zip;
@@ -68,18 +71,25 @@ final class XlsxConverter {
                         .append(Ooxml.esc(sheets.get(i)[0])).append("</button>");
             body.append("</div>");
         }
+        StringBuilder model = new StringBuilder("window.XL=[");
         for (int i = 0; i < sheets.size(); i++) {
-            body.append("<div class=\"sheet\" id=\"s").append(i).append("\"")
+            if (i > 0) model.append(',');
+            model.append("{\"path\":").append(Json.quote(sheets.get(i)[1])).append(",\"cells\":{");
+            curModel = model;
+            firstCell = true;
+            body.append("<div class=\"sheet\" data-s=\"").append(i).append("\" id=\"s").append(i).append("\"")
                     .append(i == 0 ? "" : " style=\"display:none\"").append(">");
             renderSheet(sheets.get(i)[1], body);
             body.append("</div>");
+            model.append("}}");
         }
+        model.append("];");
         if (sheets.isEmpty()) body.append("<p class=\"msg\">У книзі немає аркушів</p>");
 
         String js = "function show(i){var s=document.querySelectorAll('.sheet');"
                 + "for(var k=0;k<s.length;k++){s[k].style.display=k==i?'block':'none';"
                 + "var b=document.getElementById('b'+k);if(b)b.className=k==i?'on':'';}}";
-        return Ooxml.page(CSS, body.toString(), js);
+        return Ooxml.page(CSS, body.toString(), js + model, "/asset/xlsx_edit.js");
     }
 
     private static final String CSS =
@@ -157,8 +167,8 @@ final class XlsxConverter {
         XmlPullParser p = Ooxml.parser(zip, path);
         int curRow = 0, curCol = 0;
         String ref = null, t = null, s = null;
-        StringBuilder v = null, inl = null;
-        boolean inV = false, inIsT = false, inIs = false;
+        StringBuilder v = null, inl = null, fb = null;
+        boolean inV = false, inIsT = false, inIs = false, inF = false, fShared = false;
         int ev;
         while ((ev = p.next()) != XmlPullParser.END_DOCUMENT) {
             if (ev == XmlPullParser.START_TAG) {
@@ -172,7 +182,11 @@ final class XlsxConverter {
                     }
                     case "c":
                         ref = Ooxml.attr(p, "r"); t = Ooxml.attr(p, "t"); s = Ooxml.attr(p, "s");
-                        v = new StringBuilder(); inl = new StringBuilder();
+                        v = new StringBuilder(); inl = new StringBuilder(); fb = null; fShared = false;
+                        break;
+                    case "f":
+                        inF = true; fb = new StringBuilder();
+                        fShared = "shared".equals(Ooxml.attr(p, "t"));
                         break;
                     case "v": inV = true; break;
                     case "is": inIs = true; break;
@@ -197,6 +211,7 @@ final class XlsxConverter {
                 String n = Ooxml.local(p);
                 switch (n) {
                     case "v": inV = false; break;
+                    case "f": inF = false; break;
                     case "is": inIs = false; break;
                     case "t": inIsT = false; break;
                     case "c": {
@@ -207,10 +222,24 @@ final class XlsxConverter {
                         } else col = curCol + 1;
                         curCol = col;
                         Cell cell = format(t, s, v.toString(), inl.toString());
-                        if (cell != null && !cell.text.isEmpty()) {
+                        if (fb != null) {
+                            if (cell == null) cell = new Cell("", false);
+                            if (fb.length() > 0) cell.f = fb.toString();
+                            else if (fShared) cell.sharedDep = true;
+                        }
+                        if (cell != null) cell.raw = "s".equals(t) || "inlineStr".equals(t) ? cell.text : v.toString();
+                        if (cell != null && (!cell.text.isEmpty() || cell.f != null || cell.sharedDep)) {
                             if (row > MAX_ROWS || col > MAX_COLS) truncated = true;
                             else {
                                 rows.computeIfAbsent(row, k -> new TreeMap<>()).put(col, cell);
+                                if (curModel != null) {
+                                    if (!firstCell) curModel.append(',');
+                                    firstCell = false;
+                                    curModel.append(Json.quote(colName(col) + row)).append(":[")
+                                            .append(Json.quote(cell.text)).append(',').append(Json.quote(cell.raw)).append(',')
+                                            .append(cell.f == null ? "null" : Json.quote(cell.f)).append(',')
+                                            .append(cell.sharedDep ? 1 : 0).append(',').append(cell.num ? 1 : 0).append(']');
+                                }
                                 maxR = Math.max(maxR, row);
                                 maxC = Math.max(maxC, col);
                             }
@@ -220,7 +249,8 @@ final class XlsxConverter {
                     }
                 }
             } else if (ev == XmlPullParser.TEXT) {
-                if (inV && v != null) v.append(p.getText());
+                if (inF && fb != null) fb.append(p.getText());
+                else if (inV && v != null) v.append(p.getText());
                 else if (inIsT && inl != null) inl.append(p.getText());
             }
         }
@@ -241,10 +271,9 @@ final class XlsxConverter {
             }
         }
 
-        if (maxR == 0 || maxC == 0) {
-            out.append("<p class=\"msg\">Аркуш порожній</p>");
-            return;
-        }
+        // запас порожніх рядків/стовпців для введення нових даних
+        maxR = Math.min(MAX_ROWS, Math.max(maxR + 20, 30));
+        maxC = Math.min(MAX_COLS, Math.max(maxC + 3, 8));
 
         out.append("<table><colgroup><col style=\"width:42px\">");
         for (int c = 1; c <= maxC; c++) {
@@ -261,7 +290,7 @@ final class XlsxConverter {
                 long k = key(r, c);
                 if (covered.contains(k)) continue;
                 Cell cell = row == null ? null : row.get(c);
-                out.append("<td");
+                out.append("<td data-r=\"").append(colName(c)).append(r).append('"');
                 int[] sp = spans.get(k);
                 if (sp != null) {
                     if (sp[0] > 1) out.append(" rowspan=\"").append(Math.min(sp[0], maxR - r + 1)).append('"');

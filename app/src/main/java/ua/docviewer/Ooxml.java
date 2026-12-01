@@ -119,10 +119,16 @@ final class Ooxml {
     }
 
     static String page(String css, String body, String script) {
+        return page(css, body, script, null);
+    }
+
+    /** scriptSrc — скрипт редактора з assets (віддається ViewerActivity за адресою /asset/...). */
+    static String page(String css, String body, String script, String scriptSrc) {
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=6\">"
                 + "<style>" + css + "</style></head><body>" + body
                 + (script == null ? "" : "<script>" + script + "</script>")
+                + (scriptSrc == null ? "" : "<script src=\"" + scriptSrc + "\"></script>")
                 + "</body></html>";
     }
 }

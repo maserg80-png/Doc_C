@@ -29,4 +29,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Dokumenty.apk --title "Документи (останнє збирання)" --notes "Завантажте Dokumenty.apk і встановіть на телефон."
+          gh release create latest Dokumenty.apk --title "Документи (останнє збирання)" --notes "Завантажте Dokumenty.apk і встановіть на телефон поверх попередньої версії."

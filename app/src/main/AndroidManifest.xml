@@ -21,6 +21,7 @@
         <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <!-- Щоб додаток з'являвся в меню «Відкрити за допомогою» -->
             <intent-filter>

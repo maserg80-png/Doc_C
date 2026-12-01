@@ -40,6 +40,13 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_OPEN || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
+        try { // зберігаємо дозвіл на читання і запис (щоб можна було зберегти зміни в оригінал)
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignored) {
+            try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (Exception ignored2) {}
+        }
         Intent v = new Intent(this, ViewerActivity.class);
         v.setData(uri);
         v.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
