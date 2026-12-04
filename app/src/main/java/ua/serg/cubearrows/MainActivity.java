@@ -22,6 +22,6 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onPause() { super.onPause(); web.evaluateJavascript("pauseAudio()", null); web.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); web.evaluateJavascript("window.resumeAudio&&resumeAudio()", null); }
 }
