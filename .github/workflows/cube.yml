@@ -1,0 +1,23 @@
+name: Build CubeArrows APK
+on:
+  push:
+    branches: [cube-arrows]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk CubeArrows.apk
+      - run: gh release create "cube-v${{ github.run_number }}" CubeArrows.apk --target "$GITHUB_SHA" --latest=false --title "Стрілки на кубику ${{ github.run_number }}" --notes "APK гри"
+        env:
+          GH_TOKEN: ${{ github.token }}
