@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="uk"><head><meta charset="utf-8">
+<meta name="color-scheme" content="only light">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
+:root{color-scheme:only light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;font-family:sans-serif;user-select:none;color:#fff;background:#1d1b4b}
 canvas{position:fixed;inset:0;touch-action:none;background:radial-gradient(circle at 50% 40%,#f7f9ff,#c9d2f0 75%,#b3bce6)}
@@ -51,6 +53,10 @@ h3{margin:16px 2px 8px;font-size:15px;opacity:.9}
 .box{width:100%;max-width:420px;max-height:88%;overflow-y:auto;background:linear-gradient(170deg,#343a86,#222659);border-radius:22px;padding:18px;text-align:center;box-shadow:0 10px 40px #000a}
 .box .big{font-size:16px}
 #set{align-items:flex-end;padding:0;background:none}
+#songs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}#songs button{padding:10px 0;font-size:12px}#songs .sel,#set .row:not(.sw) .sel{background:#16a34a!important}
+#hue{-webkit-appearance:none;appearance:none;height:16px;border-radius:9px;background:linear-gradient(90deg,#d41515,#d4d415,#15d415,#15d4d4,#1515d4,#d415d4,#d41515)}
+#hue::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid #222}
+#sample{display:inline-block;width:46px;height:14px;border-radius:7px;border:1px solid #fff;margin-left:8px;vertical-align:middle}
 #set .box{max-height:62%;border-radius:22px 22px 0 0;text-align:left;background:#252a55f5}
 .sw button{flex:none!important;width:36px;min-width:36px!important;height:36px;padding:0;border-radius:50%;border:3px solid #666d99}
 input[type=range]{width:100%;height:30px;accent-color:#22c55e}
@@ -86,14 +92,16 @@ input[type=range]{width:100%;height:30px;accent-color:#22c55e}
 </div>
 
 <div id="set" class="modal"><div class="box">
- <h3 style="margin-top:0">Колір стрілок</h3><div class="row sw" id="acol"></div>
+ <h3 style="margin-top:0">Колір стрілок<span id="sample"></span></h3><div class="row sw" id="acol"></div>
+ <p style="font-size:12px;margin:10px 0 6px">Свій колір:</p><input type="range" id="hue" min="0" max="359">
  <h3>Товщина стрілок</h3><input type="range" id="thick" min="20" max="60">
  <h3>Колір фігури</h3><div class="row sw" id="ccol"></div>
- <h3>Прозорість</h3><input type="range" id="trans" min="0" max="80">
+ <h3>Прозорість (видно задні стрілки)</h3><input type="range" id="trans" min="0" max="80">
  <h3>Сітка</h3><div class="row"><button id="gridb"></button></div>
  <h3>Колір сітки</h3><div class="row sw" id="gcol"></div>
- <h3>Музика і звуки</h3><div class="row"><button id="mus"></button><button id="snd"></button></div>
- <h3>Гучність музики</h3><input type="range" id="vol" min="0" max="100">
+ <h3>Увімкнути / вимкнути</h3><div class="row"><button id="mus"></button><button id="snd"></button><button id="vib"></button></div>
+ <h3>Мелодія</h3><div id="songs"></div>
+ <h3>Гучність мелодії</h3><input type="range" id="vol" min="0" max="100">
  <div class="row" style="margin-top:12px"><button id="center">⌖ По центру</button><button id="restart">↻ Заново</button><button id="defs">Стандартний вигляд</button></div>
  <button class="big" id="setclose">Готово</button>
 </div></div>
@@ -139,11 +147,44 @@ function surface(L){
   }
   return{cells,has,map,half,flat:!!L.flat,name:L.name};
 }
-// Клітинки на шляху польоту; null — попереду стіна, туди летіти не можна
-function ray(S,c,d){const list=[];let far=0;for(let k=1;k<40;k++){const u=add(c.v,d,k);if(S.has.has(add(u,c.n)+''))return null;if(S.has.has(u+'')){const x=S.map.get(u+','+c.f);if(x){list.push(x);far=k}}}return{list,far}}
+// Жовті ребра та блакитні перешкоди, залежно від складності й рівня
+const FROM=[{dbl:8,turn:999,gold:999},{dbl:3,turn:6,gold:10},{dbl:1,turn:2,gold:3},{dbl:1,turn:1,gold:2}];
+const SHARE=[.15,.2,.3,.38];
+const lineKey=(c,x)=>{const t=[0,1,2].find(i=>!c.n[i]&&!x.d[i]),e=add(c.p,x.d);e[t]='*';return e.join()+'|'+[axis(c.n),axis(x.d)].sort().join()};
+function decorate(S,r,n,diff){
+  const F=FROM[diff];S.turn=new Map();S.gold=new Set();
+  if(n>=F.gold&&!S.flat){
+    const lines=new Map();for(const c of S.cells)for(const x of c.nb)if(!x.flat&&dot(x.nd,c.n)<0){const k=lineKey(c,x);if(!lines.has(k))lines.set(k,[]);lines.get(k).push([c,x])}
+    const keys=[...lines.keys()],count=Math.min(keys.length,1+Math.floor((n-F.gold)/8)+(diff>1?1:0),6);
+    for(let i=0;i<count;i++){const k=keys.splice(Math.floor(r()*keys.length),1)[0];for(const[c,x]of lines.get(k))S.gold.add(c.id+':'+axis(x.d))}
+  }
+  if(n>=F.turn){
+    const count=Math.min(14,1+Math.floor(S.cells.length*(.006+.004*diff)));
+    for(let i=0,t=0;i<count&&t<200;t++){const c=S.cells[Math.floor(r()*S.cells.length)];
+      const opts=c.nb.filter(x=>x.flat);if(opts.length<2||S.turn.has(c.id)||c.nb.some(x=>S.turn.has(x.to.id)))continue;
+      S.turn.set(c.id,opts[Math.floor(r()*opts.length)].d);i++}
+  }
+}
+// Шлях польоту від кінця стрілки. null — стіна або замкнене коло
+function ray(S,c,d){
+  const list=[],dist=[],pts=[c.p],fs=[],seen=new Set();let len=0;
+  const go=(to,at)=>{list.push(to);dist.push(at)};
+  for(;;){
+    const x=c.nb.find(x=>dot(x.d,d)===1);
+    if(x&&(x.flat||(dot(x.nd,c.n)<0&&S.gold&&S.gold.has(c.id+':'+axis(x.d))))){
+      pts.push(add(c.p,d),x.to.p);fs.push(c.f,x.to.f);len+=2;c=x.to;d=x.nd;go(c,len);
+      const t=S.turn&&S.turn.get(c.id);if(t)d=t;
+      const k=c.id+':'+axis(d);if(seen.has(k))return null;seen.add(k);continue;
+    }
+    let far=0;for(let k=1;k<40;k++){const u=add(c.v,d,k);if(S.has.has(add(u,c.n)+''))return null;if(S.has.has(u+'')){const y=S.map.get(u+','+c.f);if(y){go(y,len+2*k);far=k}}}
+    const over=add(c.p,d,2*far+1);pts.push(over,add(over,d,70));fs.push(c.f,-1);
+    return{list,dist,pts,fs,air:len+2*far+1};
+  }
+}
 // Стрілки додаються у зворотному порядку розбирання, тому кожен рівень має розв'язок
 function generate(S,seed,n,diff){
   const r=rng(seed),owner=new Array(S.cells.length).fill(null),out=[];
+  decorate(S,rng(seed^0x5f3759),n,diff);S.turn.forEach((d,id)=>owner[id]='turn');
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
   for(const min of[8,5,3,2]){let again=true;
     while(again){again=false;
@@ -152,7 +193,7 @@ function generate(S,seed,n,diff){
         for(const o of shuffle(head.nb.slice())){
           if(!o.flat||owner[o.to.id])continue;
           const d=neg(o.d),ry=ray(S,head,d);
-          if(!ry||ry.list.some(c=>owner[c.id]||c===o.to))continue;
+          if(!ry||ry.list.some(c=>(owner[c.id]&&owner[c.id]!=='turn')||c===o.to||c===head))continue;
           const body=[head,o.to],used=new Set([head,o.to,...ry.list]),max=Math.max(min,6+Math.floor(r()*Math.min(20,7+n*2)*DIFF[diff].len));
           const free=c=>!owner[c.id]&&!used.has(c);
           let cur=o.to,dir=o.d,prev=null;
@@ -173,18 +214,26 @@ function generate(S,seed,n,diff){
   const last=new Array(S.cells.length).fill(-1);out.forEach(p=>p.ray.list.forEach(c=>last[c.id]=p.i));
   let grew=true;
   while(grew){grew=false;for(const p of out){const x=p.cells[0].nb.find(x=>!owner[x.to.id]&&last[x.to.id]<p.i);if(x){p.cells.unshift(x.to);owner[x.to.id]=p;grew=true}}}
+  // подвійні стрілки: другий кінець теж може вилетіти
+  if(n>=FROM[diff].dbl){let any=false;
+    for(const p of shuffle(out.slice())){
+      if(any&&r()>SHARE[diff])continue;
+      const x=p.cells[1].nb.find(x=>x.to===p.cells[0]);if(!x.flat)continue;
+      const ry=ray(S,p.cells[0],x.nd);if(!ry||ry.list.some(c=>p.cells.includes(c)))continue;
+      p.d2=x.nd;p.ray2=ry;any=true;
+    }
+  }
   out.forEach(p=>build(p));
   return out;
 }
-// Ламана стрілки та її шматочки у кожній клітинці
+// Ламана стрілки, її шматочки в клітинках і траєкторії обох кінців
 function build(p){
   const pts=[p.cells[0].p],fs=[];p.parts=p.cells.map(c=>({c,e:[]}));
   for(let i=1;i<p.cells.length;i++){const a=p.cells[i-1],b=p.cells[i],x=a.nb.find(x=>x.to===b),edge=add(a.p,x.d);
     p.parts[i-1].e[1]=edge;p.parts[i].e[0]=edge;pts.push(edge,b.p);fs.push(a.f,b.f)}
-  const head=p.cells[p.cells.length-1];
-  p.pts=pts;p.fs=fs;p.len=(p.cells.length-1)*2;
-  const over=add(head.p,p.d,2*p.ray.far+1);
-  p.full=[...pts,over,add(over,p.d,70)];p.ffs=[...fs,head.f,-1];
+  p.len=(p.cells.length-1)*2;
+  const track=(body,bf,ry)=>({full:[...body,...ry.pts.slice(1)],ffs:[...bf,...ry.fs],ray:ry});
+  p.tr=[track(pts,fs,p.ray)];if(p.ray2)p.tr.push(track(pts.slice().reverse(),fs.slice().reverse(),p.ray2));
 }
 function slice(p,from,to){
   const pts=[],fs=[];let s=0;
@@ -193,8 +242,10 @@ function slice(p,from,to){
   return{pts,fs};
 }
 // ---------- збереження ----------
-const DEF={acol:'#111111',ccol:'#ffffff',thick:34,trans:12,diff:1,shape:'cube',music:true,vol:50,grid:false,gcol:'#9aa3b5'};
+const DEF={acol:'#111111',ccol:'#ffffff',thick:34,trans:12,diff:1,shape:'cube',music:true,vol:50,grid:false,gcol:'#9aa3b5',song:0,vib:true,seen:{}};
 let cfg=Object.assign({},DEF,store.get('cfg',{}));
+if(cfg.v!==7){cfg.v=7;cfg.trans=24}
+DEF.trans=24;
 let inv=Object.assign({hint:5,erase:3,wand:2,heart:2,time:3},store.get('inv',{}));
 let coins=store.get('coins',100),done=store.get('done',null),zoo=store.get('zoo',{}),sound=store.get('sound',true);
 if(!done){done={};const old=store.get('level',1);for(let i=1;i<old&&i<=120;i++)done['box.'+Math.min(3,cfg.diff)+'.'+i]=1;if(old>1)cfg.shape='box'}
@@ -216,13 +267,21 @@ function newGame(shape,diff,level,daily,resume){
   G={shape,diff,level,daily,layers,layer:0,count,lives:D.lives,time:D.sec?30+count*D.sec:0,over:false,started:false,used:false,animal:daily?ANIMALS[daily%ANIMALS.length]:animalOf(level)};
   if(resume){G.lives=resume.lives;G.time=resume.time;G.used=resume.used;resume.gone.forEach((l,i)=>l.forEach(j=>layers[i].paths[j]&&(layers[i].paths[j].gone=true)));
     if(layers.length>1&&!alive(0).length)G.layer=1}
-  eraseMode=false;hinted=null;view();show(null);saveGame();hud();
+  eraseMode=false;hinted=null;view();show(null);saveGame();hud();explain();
 }
 const L=()=>G.layers[G.layer];
+const NEWS={dbl:['↔️','Подвійні стрілки','Вістря з обох кінців. Тапни ближче до того кінця, куди має полетіти стрілка.'],
+  turn:['⏩','Блакитні перешкоди','Стрілка долітає до перешкоди й повертає туди, куди вказують значки.'],
+  gold:['🟨','Жовті ребра','На жовтому ребрі стрілка не злітає, а переходить на сусідню грань і летить далі по ній.']};
+function explain(){
+  const has={dbl:G.layers.some(l=>l.paths.some(p=>p.ray2)),turn:G.layers.some(l=>l.turn.size),gold:G.layers.some(l=>l.gold.size)};
+  const k=Object.keys(NEWS).find(k=>has[k]&&!cfg.seen[k]);if(!k)return;const[i,t,d]=NEWS[k];
+  popup('<div style="font-size:54px">'+i+'</div><h2>'+t+'</h2><p>'+d+'</p>',[['Зрозуміло','',()=>{cfg.seen[k]=1;persist();explain()}]]);
+}
 const alive=(i=G.layer)=>G.layers[i].paths.filter(p=>!p.gone&&!p.fly);
 const total=()=>G.layers.reduce((a,l,i)=>a+alive(i).length,0);
 function view(){const l=L();radius=Math.hypot(...l.half);R=l.flat?rotX(.12):mul(rotX(.45),rotY(-.6));zoom=1;pan=[0,0];dirty=true}
-function saveGame(){if(!G)return;store.set('game',G.over?null:{shape:G.shape,diff:G.diff,level:G.level,daily:G.daily,lives:G.lives,time:G.time,used:G.used,gone:G.layers.map(l=>l.paths.filter(p=>p.gone||p.fly).map(p=>p.i))})}
+function saveGame(){if(!G)return;store.set('game7',G.over?null:{shape:G.shape,diff:G.diff,level:G.level,daily:G.daily,lives:G.lives,time:G.time,used:G.used,gone:G.layers.map(l=>l.paths.filter(p=>p.gone||p.fly).map(p=>p.i))})}
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function hud(){
   if(!G)return;const D=DIFF[G.diff];
@@ -243,20 +302,21 @@ function beep(f,len,type){
   v.gain.setValueAtTime(.12,t);v.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(v);v.connect(ac.destination);o.start(t);o.stop(t+len)}catch(e){}
 }
 function occupied(){const s=new Set();alive().forEach(p=>p.cells.forEach(c=>s.add(c)));return s}
-const isFree=(p,s)=>!p.ray.list.some(c=>s.has(c));
-function launch(p){p.fly=performance.now();p.bad=0;if(hinted===p)hinted=null;G.started=true;beep(380+Math.random()*120,.16);dirty=true}
+const freeEnd=(p,s)=>p.tr.findIndex(t=>!t.ray.list.some(c=>s.has(c)));
+const isFree=(p,s)=>freeEnd(p,s)>=0;
+const vibrate=ms=>{if(cfg.vib&&navigator.vibrate)navigator.vibrate(ms)};
+function launch(p,end){p.end=end===undefined?Math.max(0,freeEnd(p,occupied())):end;p.fly=performance.now();p.bad=0;if(hinted===p)hinted=null;G.started=true;beep(380+Math.random()*120,.16);dirty=true}
 function after(){
   if(!total())return finish(true);
   if(!alive().length&&G.layer<G.layers.length-1){const g0=G;g0.switching=true;setTimeout(()=>{if(G!==g0)return;G.layer++;G.switching=false;view();hud();toast('✨ Скло розбито! Тепер внутрішній куб');beep(700,.5,'triangle')},900)}
   saveGame();hud();if(!G.lives)finish(false,'lives');
 }
-function tapPath(p){
+function tapPath(p,j){
   if(!G||G.over||G.switching||p.gone||p.fly)return;
   if(eraseMode){eraseMode=false;inv.erase--;G.used=true;persist();launch(p);return after()}
-  const s=occupied();
-  if(isFree(p,s))launch(p);
-  else{const k=Math.min(...p.ray.list.filter(c=>s.has(c)).map(c=>Math.abs(dot(add(c.v,p.cells[p.cells.length-1].v,-1),p.d))));
-    p.bad=performance.now();p.reach=Math.max(.5,2*k-1.2);G.lives--;G.started=true;beep(110,.18,'square');if(navigator.vibrate)navigator.vibrate(60)}
+  const s=occupied(),end=p.ray2&&j!==undefined&&j<(p.cells.length-1)/2?1:0,ry=p.tr[end].ray,k=ry.list.findIndex(c=>s.has(c));
+  if(k<0)launch(p,end);
+  else{p.end=end;p.bad=performance.now();p.reach=Math.max(.5,ry.dist[k]-1.2);G.lives--;G.started=true;beep(110,.18,'square');vibrate(70)}
   after();
 }
 function reward(){
@@ -294,7 +354,7 @@ function finish(won,why){
 setInterval(()=>{if(!G||G.over||!G.started||!G.time||document.hidden||document.querySelector('.modal.on,.screen.on'))return;G.time-=1;hud();if(G.time<=0){G.time=0;finish(false,'time')}else if(G.time%5===0)saveGame()},1000);
 // ---------- бонуси ----------
 const ACT={
-  hint(){if(hinted&&!hinted.gone&&!hinted.fly)return false;const s=occupied(),l=alive().filter(p=>isFree(p,s));if(!l.length)return false;hinted=l.find(p=>visible(p.cells[p.cells.length-1]))||l[0];face(hinted)},
+  hint(){if(hinted&&!hinted.gone&&!hinted.fly)return false;const s=occupied(),l=alive().filter(p=>isFree(p,s));if(!l.length)return false;hinted=l.find(p=>visible(p.cells[p.cells.length-1]))||l[0];hinted.he=freeEnd(hinted,s);face(hinted)},
   wand(){let any=false;for(let i=0;i<8;i++){const s=occupied(),p=alive().find(p=>isFree(p,s));if(p){launch(p);any=true}}return any},
   heart(){if(G.lives>=DIFF[G.diff].lives){toast('Усі серця на місці');return false}G.lives++},
   time(){G.time+=60}
@@ -314,7 +374,7 @@ function show(id){
 }
 function home(){
   saveGame();show('home');$('coins').textContent='🪙 '+coins;
-  const sv=store.get('game',null);$('resume').style.display=sv?'':'none';
+  const sv=store.get('game7',null);$('resume').style.display=sv?'':'none';
   if(sv)$('resume').textContent='▶ Продовжити: '+SHAPES[sv.shape].name+', '+(sv.daily?'рівень дня':'рівень '+sv.level);
   $('shapes').innerHTML='';for(const k in SHAPES){const s=SHAPES[k],b=document.createElement('button');b.className='card'+(cfg.shape===k?' sel':'');b.dataset.s=k;b.innerHTML='<i>'+s.icon+'</i>'+s.name+'<small>'+s.sub+'</small>';b.onclick=()=>{cfg.shape=k;persist();home()};$('shapes').appendChild(b)}
   $('diffs').innerHTML='';DIFF.forEach((d,i)=>{const b=document.createElement('button');b.className='chip'+(cfg.diff===i?' sel':'');b.innerHTML=d.name+'<small>'+d.note+'</small>';b.onclick=()=>{cfg.diff=i;persist();home()};$('diffs').appendChild(b)});
@@ -347,7 +407,7 @@ function gift(){
   popup('<div style="font-size:60px">🎁</div><h2>День '+streak+'</h2><p style="font-size:20px">🪙 +'+c+'<br>💡 +2 &nbsp; '+BOOST[k].i+' +1'+(streak%7===0?'<br>Бонус тижня: 🪄 +3':'')+'</p><p><small>Заходь щодня — подарунок росте</small></p>',[['Чудово!','',()=>{}]]);
 }
 function daily(){const t=today(),keys=Object.keys(SHAPES);newGame(keys[t%keys.length],1,14+t%8,t)}
-function resume(){const s=store.get('game',null);if(s)newGame(s.shape,s.diff,s.level,s.daily,s)}
+function resume(){const s=store.get('game7',null);if(s)newGame(s.shape,s.diff,s.level,s.daily,s)}
 $('resume').onclick=resume;$('play').onclick=()=>levels();$('daily').onclick=daily;$('gift').onclick=gift;$('shop_b').onclick=shop;$('zoo_b').onclick=showZoo;
 $('back').onclick=home;$('home_b').onclick=home;$('prev').onclick=()=>levels(Math.max(0,page-1));$('nextp').onclick=()=>levels(Math.min(TOTAL/30-1,page+1));
 // кнопка «Назад» на телефоні
@@ -357,13 +417,16 @@ function goBack(){if($('set').classList.contains('on')){$('set').classList.remov
   if(!$('home').classList.contains('on')){home();return true}return false}
 // ---------- налаштування ----------
 const swatches=(id,k,list)=>list.forEach(c=>{const b=document.createElement('button');b.style.background=c;b.dataset.c=c;b.onclick=()=>{cfg[k]=c;if(k==='gcol')cfg.grid=true;persist();menu()};$(id).appendChild(b)});
-swatches('acol','acol',['#111111','#1d4ed8','#b91c1c','#15803d','#7e22ce','#c2410c','#ffffff','#facc15','#22d3ee']);
-swatches('ccol','ccol',['#ffffff','#fff1d0','#cfe8ff','#d4f5dd','#ffdbe7','#e6dcff','#9aa3b5','#2b3050','#111111']);
+swatches('acol','acol',['#111111','#4b5563','#1d4ed8','#0891b2','#b91c1c','#db2777','#15803d','#65a30d','#7e22ce','#c2410c','#92400e','#ffffff','#facc15','#22d3ee']);
+const hslHex=h=>'#'+[0,8,4].map(n=>{const k=(n+h/30)%12,v=.42-.34*Math.max(-1,Math.min(k-3,9-k,1));return Math.round(v*255).toString(16).padStart(2,'0')}).join('');
+$('hue').oninput=e=>{cfg.acol=hslHex(+e.target.value);cfg.hue=+e.target.value;persist();menu()};
+swatches('ccol','ccol',['#ffffff','#e8ebf0','#fff1d0','#cfe8ff','#d4f5dd','#ffdbe7','#e6dcff','#9aa3b5','#2b3050','#111111']);
 swatches('gcol','gcol',['#9aa3b5','#444b5c','#111111','#ffffff','#3b82f6','#ef4444','#22c55e','#facc15','#a855f7']);
 function menu(){
   for(const k of['acol','ccol','gcol'])[...$(k).children].forEach(b=>b.classList.toggle('sel',b.dataset.c===cfg[k]));
-  $('thick').value=cfg.thick;$('trans').value=cfg.trans;$('vol').value=cfg.vol;
-  for(const[id,on,t]of[['mus',cfg.music,'🎵 Музика'],['snd',sound,'🔊 Звуки'],['gridb',cfg.grid,'▦ Сітка']]){$(id).textContent=t+(on?': так':': ні');$(id).classList.toggle('sel',on)}
+  $('thick').value=cfg.thick;$('hue').value=cfg.hue||0;$('sample').style.background=cfg.acol;
+  [...$('songs').children].forEach((b,i)=>b.classList.toggle('sel',i===cfg.song));$('trans').value=cfg.trans;$('vol').value=cfg.vol;
+  for(const[id,on,t]of[['mus',cfg.music,'🎵 Мелодія'],['snd',sound,'🔊 Звуки'],['vib',cfg.vib,'📳 Вібро'],['gridb',cfg.grid,'▦ Сітка']]){$(id).textContent=t+(on?': так':': ні');$(id).classList.toggle('sel',on)}
   const ingame=!$('home').classList.contains('on');for(const e of['center','restart'])$(e).style.display=ingame?'':'none';dirty=true;
 }
 const openSet=()=>{menu();$('set').classList.add('on')},closeSet=()=>$('set').classList.remove('on');
@@ -374,18 +437,36 @@ $('center').onclick=()=>{closeSet();view()};
 $('defs').onclick=()=>{for(const k of['acol','ccol','thick','trans','grid','gcol'])cfg[k]=DEF[k];persist();menu()};
 $('gridb').onclick=()=>{cfg.grid=!cfg.grid;persist();menu()};
 $('snd').onclick=()=>{sound=!sound;store.set('sound',sound);menu()};
+$('vib').onclick=()=>{cfg.vib=!cfg.vib;persist();menu();vibrate(60)};
 $('mus').onclick=()=>{cfg.music=!cfg.music;persist();menu();music()};
 // ---------- музика ----------
 let mg,timer,beat=0,next=0,paused=false;
-const CHORDS=[[48,55,60,64,67],[45,52,57,60,64],[41,48,53,57,60],[43,50,55,59,62]],hz=m=>440*2**((m-69)/12);
+const hz=m=>440*2**((m-69)/12);
+const C4=[[48,55,60,64,67],[45,52,57,60,64],[41,48,53,57,60],[43,50,55,59,62]];
+// назва, акорди, перебір, крок (с), тембр, тривалість ноти, зсув мелодії
+const SONGS=[
+ ['Спокій',C4,[2,3,4,3,2,4,3,4],.46,'triangle',1.1,12],
+ ['Ранок',[[50,57,62,66,69],[55,62,67,71,74],[52,59,64,67,71],[57,64,69,73,76]],[2,4,3,4,2,3,4,-1],.34,'sine',.9,12],
+ ['Дощ',[[45,52,57,60,64],[40,47,52,55,59],[41,48,53,57,60],[40,47,52,56,59]],[4,-1,3,2,-1,4,2,-1],.4,'sine',1.6,24],
+ ['Космос',[[36,43,55,62,67],[41,48,57,64,69],[39,46,55,58,65],[34,41,53,60,65]],[2,-1,-1,3,-1,4,-1,-1],.55,'sine',3,12],
+ ['Джаз',[[50,57,65,69,72],[43,53,59,65,69],[48,55,64,67,71],[45,55,61,64,70]],[2,-1,3,4,-1,2,4,3],.3,'triangle',.6,0],
+ ['8 біт',C4,[2,3,4,3,2,4,2,3],.17,'square',.16,12],
+ ['Вальс',[[48,55,64,67,72],[43,55,62,65,71],[45,52,64,69,72],[41,53,60,65,69]],[2,3,4,2,3,4,3,2],.36,'triangle',.7,12],
+ ['Океан',[[43,50,59,62,66],[48,55,59,64,67],[45,52,60,64,67],[50,57,62,66,69]],[2,3,4,-1,4,3,2,-1],.62,'sine',2.4,12],
+ ['Схід',[[45,52,57,58,64],[46,53,58,62,65],[43,50,55,58,62],[45,52,61,64,69]],[2,3,2,4,3,-1,2,3],.31,'triangle',.8,12],
+ ['Енергія',[[40,52,59,64,67],[36,52,60,64,67],[43,55,59,62,67],[38,54,57,62,66]],[2,4,3,4,2,4,3,4],.21,'sawtooth',.25,12]];
 function note(m,t,len,vol,type){const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.value=hz(m);v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(vol,t+Math.min(.4,len/4));v.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(v);v.connect(mg);o.start(t);o.stop(t+len+.05)}
 function setVolume(){if(mg)mg.gain.value=cfg.vol/100}
-function schedule(){while(next<ac.currentTime+.6){const c=CHORDS[Math.floor(beat/8)%4],i=beat%8;if(!i){note(c[0],next,3.8,.12,'sine');note(c[1],next,3.8,.05,'sine')}note(c[[2,3,4,3,2,4,3,4][i]]+12,next,1.1,.05,'triangle');if(i===6&&Math.floor(beat/8)%2)note(c[2]+24,next,1.6,.03,'sine');beat++;next+=.46}}
+function schedule(){while(next<ac.currentTime+.6){const[,ch,pat,step,type,len,up]=SONGS[cfg.song]||SONGS[0],c=ch[Math.floor(beat/8)%ch.length],i=beat%8,soft=type==='square'||type==='sawtooth'?.45:1;
+  if(!i){note(c[0],next,step*8,.12,'sine');note(c[1],next,step*8,.05,'sine')}
+  if(cfg.song===6?i%3===0:cfg.song===9&&i%2===0)note(c[0]+12,next,step*1.5,.06,'triangle');
+  if(pat[i]>=0)note(c[pat[i]]+up,next,len,.055*soft,type);beat++;next+=step}}
 function music(){clearInterval(timer);timer=0;if(mg){mg.disconnect();mg=null}if(!cfg.music||paused)return;try{ac=ac||new AudioContext();ac.resume();mg=ac.createGain();setVolume();mg.connect(ac.destination);next=ac.currentTime+.1;schedule();timer=setInterval(schedule,200)}catch(e){}}
 function pauseAudio(){paused=true;music();if(ac)ac.suspend();saveGame()}
 function resumeAudio(){paused=false;if(ac){ac.resume();music()}dirty=true}
 document.addEventListener('visibilitychange',()=>document.hidden?pauseAudio():resumeAudio());
 addEventListener('pointerdown',()=>{if(!timer)music();else ac.resume()},true);
+SONGS.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s[0];b.onclick=()=>{cfg.song=i;cfg.music=true;beat=0;persist();menu();music()};$('songs').appendChild(b)});
 // ---------- малювання ----------
 const mul=(a,b)=>a.map(r=>[0,1,2].map(j=>r[0]*b[0][j]+r[1]*b[1][j]+r[2]*b[2][j]));
 const rotX=a=>[[1,0,0],[0,Math.cos(a),-Math.sin(a)],[0,Math.sin(a),Math.cos(a)]];
@@ -397,37 +478,66 @@ function visible(c){const n=tf(c.n),p=tf(c.p);return n[2]*(CAM()-p[2])-n[0]*p[0]
 const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
 const shade=(l,a)=>'rgba('+rgb(cfg.ccol).map(x=>Math.round(x*l))+','+a+')';
 function corners(c){const t=AX.filter((d,i)=>i%2===0&&!dot(d,c.n)),[a,b]=t;return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>proj(add(add(c.p,a,i),b,j)))}
-function arrowHead(tip,d,n,k){const s=[n[1]*d[2]-n[2]*d[1],n[2]*d[0]-n[0]*d[2],n[0]*d[1]-n[1]*d[0]];
-  g.beginPath();[add(tip,d,.8*k),add(add(tip,d,-.3),s,.62*k),add(add(tip,d,-.3),s,-.62*k)].forEach(q=>g.lineTo(...proj(q)));g.closePath();g.fill()}
-function style(p){const w=cfg.thick/100;g.strokeStyle=g.fillStyle=p===hinted?(Math.sin(performance.now()/120)>0?'#16a34a':'#f59e0b'):cfg.acol;g.lineWidth=S*zk*w*(p===hinted?1.5:1);return Math.max(.8,Math.min(1.35,w/.34))}
-let zk=1;
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// додає многокутник, що лежить на грані; однаковий обхід, щоб частини зливалися
+function poly(pts){const q=pts.map(proj);let a=0;for(let i=0;i<q.length;i++){const u=q[i],v=q[(i+1)%q.length];a+=u[0]*v[1]-v[0]*u[1]}if(a<0)q.reverse();q.forEach((v,i)=>i?g.lineTo(...v):g.moveTo(...v));g.closePath()}
+const unit=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+function strip(a,b,n,hw){const t=unit(add(b,a,-1)),s=cross(n,t);poly([add(a,s,hw),add(b,s,hw),add(b,s,-hw),add(a,s,-hw)])}
+function joint(c,n,hw){const a=AX.find((d,i)=>i%2===0&&!dot(d,n)),b=cross(n,a),o=[];for(let i=0;i<8;i++){const q=(i+.5)*Math.PI/4;o.push(add(add(c,a,hw*1.08*Math.cos(q)),b,hw*1.08*Math.sin(q)))}poly(o)}
+function arrowHead(tip,d,n,k){const s=cross(n,d);poly([add(tip,d,.82*k),add(add(tip,d,-.25),s,.6*k),add(add(tip,d,-.25),s,-.6*k)])}
+const half=()=>cfg.thick/200,hk=()=>Math.max(.8,Math.min(1.18,cfg.thick/34));
+const blink=()=>Math.sin(performance.now()/120)>0?'#16a34a':'#f59e0b';
 // шматочок стрілки в одній клітинці
-function drawPart(o,c){const{p,j}=o;if(p.gone||p.fly||p.bad)return;const k=style(p),q=p.parts[j];
-  g.beginPath();if(q.e[0]){g.moveTo(...proj(q.e[0]));g.lineTo(...proj(c.p))}else g.moveTo(...proj(c.p));if(q.e[1])g.lineTo(...proj(q.e[1]));g.stroke();
-  if(j===p.cells.length-1)arrowHead(c.p,p.d,c.n,k)}
+function drawPart(o,c,ghost){const{p,j}=o;if(p.gone||p.fly||p.bad)return;
+  const hw=half()*(p===hinted?1.5:1),q=p.parts[j],last=p.cells.length-1;
+  g.fillStyle=ghost?'#a3abbd':p===hinted?blink():cfg.acol;g.beginPath();
+  for(const side of[0,1]){const e=q.e[side];if(!e)continue;
+    const flat=c.nb.some(x=>x.flat&&dot(add(e,c.p,-1),x.d)===1),t=unit(add(e,c.p,-1));strip(c.p,flat?add(e,t,.12):e,c.n,hw)}
+  joint(c.p,c.n,hw);
+  if(j===last)arrowHead(c.p,p.d,c.n,hk());if(j===0&&p.d2)arrowHead(c.p,p.d2,c.n,hk());
+  g.fill();
+  if(p===hinted&&p.ray2&&j===(p.he?0:last)){g.fillStyle='#16a34a';g.beginPath();joint(add(c.p,p.he?p.d2:p.d,.1),c.n,.3);g.fill()}
+}
+// блакитна перешкода та жовті ребра
+function drawExtra(l,c){
+  const t=l.turn.get(c.id);
+  if(t){const s=cross(c.n,t),at=(u,v)=>add(add(c.p,t,u),s,v);
+    g.fillStyle='#38bdf8';g.beginPath();poly([at(-.92,-.92),at(.92,-.92),at(.92,.92),at(-.92,.92)]);g.fill();
+    g.fillStyle='#fff';g.beginPath();for(const o of[-.5,.15])poly([at(o,-.6),at(o+.28,-.6),at(o+.65,0),at(o+.28,.6),at(o,.6),at(o+.37,0)]);g.fill()}
+  for(const x of c.nb)if(l.gold.has(c.id+':'+axis(x.d))){const s=cross(c.n,x.d),e=add(c.p,x.d),i=add(c.p,x.d,.74);
+    g.fillStyle='#ffcc00';g.beginPath();poly([add(e,s,1),add(e,s,-1),add(i,s,-1),add(i,s,1)]);g.fill()}
+}
 function drawLayer(l,glass,active){
   const list=l.cells.map(c=>({c,v:visible(c),z:tf(c.p)[2]})).sort((a,b)=>a.z-b.z);
-  // задні грані просвічують
-  g.globalAlpha=.16;for(const x of list)if(!x.v){const o=l.owner[x.c.id];if(o)drawPart(o,x.c)}g.globalAlpha=1;
-  const front=list.filter(x=>x.v);let a=1-cfg.trans/100;if(glass)a=Math.min(a,.5);
+  // задні грані просвічують світло-сірим
+  for(const x of list)if(!x.v){drawExtra(l,x.c);const o=l.owner[x.c.id];if(o)drawPart(o,x.c,true)}
+  const front=list.filter(x=>x.v);let a=1-cfg.trans/100;if(glass)a=Math.min(a,.52);
   for(const x of front){const c=x.c,q=corners(c),light=.9+.1*Math.max(0,tf(c.n)[2]);
-    g.beginPath();q.forEach(v=>g.lineTo(...v));g.closePath();g.fillStyle=glass?'rgba(150,210,255,'+a*.8+')':shade(light,l.flat?1:a);g.fill();
+    g.beginPath();q.forEach(v=>g.lineTo(...v));g.closePath();g.fillStyle=glass?'rgba('+[222,227,236].map(v=>Math.round(v*light))+','+a+')':shade(light,l.flat?1:a);g.fill();
     if(a>.97||l.flat){g.strokeStyle=g.fillStyle;g.lineWidth=1;g.stroke()}
-    if(cfg.grid){g.strokeStyle=cfg.gcol;g.lineWidth=.8;g.beginPath();q.forEach(v=>g.lineTo(...v));g.closePath();g.stroke()}
-    else{g.strokeStyle='rgba(110,120,160,.55)';g.lineWidth=1.2;g.beginPath();
-      // контур лише по ребрах фігури
-      for(const e of c.nb)if(!e.flat){const t=AX.find((d,i)=>i%2===0&&!dot(d,c.n)&&!dot(d,e.d)),m=add(c.p,e.d);g.moveTo(...proj(add(m,t,1)));g.lineTo(...proj(add(m,t,-1)))}g.stroke()}
-    const o=l.owner[c.id];if(o&&active){drawPart(o,c)}else if(o){g.globalAlpha=.8;drawPart(o,c);g.globalAlpha=1}
+    g.beginPath();
+    if(cfg.grid){g.strokeStyle=cfg.gcol;g.lineWidth=.8;q.forEach(v=>g.lineTo(...v));g.closePath()}
+    else{g.strokeStyle='rgba(140,148,175,.6)';g.lineWidth=1;
+      for(const e of c.nb)if(!e.flat){const t=AX.find((d,i)=>i%2===0&&!dot(d,c.n)&&!dot(d,e.d)),m=add(c.p,e.d);g.moveTo(...proj(add(m,t,1)));g.lineTo(...proj(add(m,t,-1)))}}
+    g.stroke();
+    drawExtra(l,c);
+    const o=l.owner[c.id];if(o){if(!active)g.globalAlpha=.55;drawPart(o,c);g.globalAlpha=1}
   }
   l.front=front;
 }
 function drawMoving(p,now){
-  let off;if(p.fly){const t=(now-p.fly)/1000;off=t*30+t*t*90;if(off>p.len+2*p.ray.far+70){p.fly=0;p.gone=true;return}}
+  const T=p.tr[p.end||0];let off;
+  if(p.fly){const t=(now-p.fly)/1000;off=t*30+t*t*90;if(off>p.len+T.ray.air+70){p.fly=0;p.gone=true;return}}
   else{const t=(now-p.bad)/700;if(t>=1){p.bad=0;return}off=Math.sin(t*Math.PI)*p.reach}
-  const{pts,fs}=slice(p,off,off+p.len),head=p.cells[p.cells.length-1],k=style(p);g.strokeStyle=g.fillStyle=p.fly?'#16a34a':'#e11d48';
-  const vis=i=>fs[i]<0||visible({n:AX[fs[i]],p:pts[i]});
-  g.beginPath();let open=false;for(let i=0;i<fs.length;i++){if(!vis(i)){open=false;continue}if(!open)g.moveTo(...proj(pts[i]));g.lineTo(...proj(pts[i+1]));open=true}g.stroke();
-  const m=pts.length-1;if(m<1||!vis(m-1))return;let d=add(pts[m],pts[m-1],-1);const l=Math.hypot(...d)||1;arrowHead(pts[m],d.map(x=>x/l),fs[m-1]<0?head.n:AX[fs[m-1]],k);
+  const{pts,fs}=slice(T,off,off+p.len);if(!fs.length)return;
+  const hw=half(),home=p.cells[p.end?0:p.cells.length-1].n;let last=home;
+  const norm=fs.map(f=>f<0?last:(last=AX[f]));
+  const vis=i=>fs[i]<0||visible({n:norm[i],p:pts[i]});
+  g.fillStyle=p.fly?'#16a34a':'#e11d48';g.beginPath();
+  for(let i=0;i<fs.length;i++){if(!vis(i)||Math.hypot(...add(pts[i+1],pts[i],-1))<.001)continue;strip(pts[i],pts[i+1],norm[i],hw);if(i)joint(pts[i],norm[i],hw*.92)}
+  const m=pts.length-1;if(vis(m-1))arrowHead(pts[m],unit(add(pts[m],pts[m-1],-1)),norm[m-1],hk());
+  if(p.ray2&&vis(0))arrowHead(pts[0],unit(add(pts[0],pts[1],-1)),norm[0],hk());
+  g.fill();
 }
 function fit(l){const hx=l.flat?l.half[0]:Math.hypot(l.half[0],l.half[2])*.98,hy=l.flat?l.half[1]:radius*.95;return Math.min(W*.44/hx,(H-250)/2/hy)}
 function draw(now){
@@ -438,7 +548,7 @@ function draw(now){
   const l=L(),moving=l.paths.filter(p=>p.fly||p.bad);
   if(!dirty&&!moving.length&&!hinted)return;dirty=false;
   g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);g.lineCap=g.lineJoin='round';
-  radius=Math.hypot(...l.half);S=fit(l)*zoom;zk=1;
+  radius=Math.hypot(...l.half);S=fit(l)*zoom;
   if(G.animal&&!l.flat)drawAnimal(1);
   if(G.layers.length>1&&G.layer===0){const inner=G.layers[1];drawLayer(inner,false,false);drawLayer(l,true,true)}else drawLayer(l,false,true);
   if(G.animal){g.globalAlpha=l.flat?.18:.22;drawAnimal(1);g.globalAlpha=1}
@@ -446,17 +556,18 @@ function draw(now){
 }
 function drawAnimal(){const c=proj([0,0,0]);g.font=Math.round(S*Math.min(...L().half.slice(0,2))*.9)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#000';g.fillText(G.animal,c[0],c[1])}
 const inside=(x,y,p)=>{let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][1]>y)!==(p[j][1]>y)&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])r=!r;return r};
-function pick(x,y){
+function pick(x,y){const o=pickPart(x,y);return o?o.p:null}
+function pickPart(x,y){
   const l=L(),front=l.front||[];let top=null;
   for(let i=front.length-1;i>=0;i--)if(inside(x,y,corners(front[i].c))){top=front[i].c;break}
   const ok=o=>o&&!o.p.gone&&!o.p.fly;
-  if(top&&ok(l.owner[top.id]))return l.owner[top.id].p;
+  if(top&&ok(l.owner[top.id]))return l.owner[top.id];
   // промах повз лінію: найближча стрілка поруч
   let best=null,bd=Math.max(16,S*1.6);
-  for(const{c}of front){const o=l.owner[c.id];if(!ok(o))continue;const q=proj(c.p),dd=Math.hypot(q[0]-x,q[1]-y);if(dd<bd){bd=dd;best=o.p}}
+  for(const{c}of front){const o=l.owner[c.id];if(!ok(o))continue;const q=proj(c.p),dd=Math.hypot(q[0]-x,q[1]-y);if(dd<bd){bd=dd;best=o}}
   return best;
 }
-function face(p){const l=L(),n=p.cells[p.cells.length-1].n;zoom=1;pan=[0,0];
+function face(p){const l=L(),n=p.cells[p===hinted&&p.he?0:p.cells.length-1].n;zoom=1;pan=[0,0];
   if(l.flat){R=rotX(.12);return}
   R=mul(rotX(.35),rotY(-.3));R=mul(R,n[1]?rotX(n[1]*1.2):rotY(Math.atan2(-n[0],n[2])));dirty=true}
 const ptr=new Map();let travel=0,multi=false;
@@ -470,7 +581,7 @@ cv.onpointermove=e=>{
     if(L().flat){pan=[pan[0]+dx,pan[1]+dy]}else R=mul(mul(rotX(dy*.008/Math.sqrt(zoom)),rotY(dx*.008/Math.sqrt(zoom))),R)}
   ptr.set(e.pointerId,n);dirty=true;
 };
-cv.onpointerup=e=>{if(!ptr.delete(e.pointerId))return;if(!multi&&travel<=10&&G){const p=pick(e.clientX,e.clientY);if(p)tapPath(p)}};
+cv.onpointerup=e=>{if(!ptr.delete(e.pointerId))return;if(!multi&&travel<=10&&G){const o=pickPart(e.clientX,e.clientY);if(o)tapPath(o.p,o.j)}};
 cv.onpointercancel=e=>ptr.delete(e.pointerId);
 persist();home();requestAnimationFrame(draw);
 </script></body></html>
