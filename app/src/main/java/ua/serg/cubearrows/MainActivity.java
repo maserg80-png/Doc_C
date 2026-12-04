@@ -22,6 +22,11 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("goBack()", handled -> { if (!"true".equals(handled)) finish(); });
+    }
+
     @Override protected void onPause() { super.onPause(); web.evaluateJavascript("pauseAudio()", null); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); web.evaluateJavascript("window.resumeAudio&&resumeAudio()", null); }
 }

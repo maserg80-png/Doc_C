@@ -17,7 +17,10 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk CubeArrows.apk
-      - run: gh release create "cube-v${{ github.run_number }}" CubeArrows.apk --target "$GITHUB_SHA" --latest=false --title "Стрілки на кубику ${{ github.run_number }}" --notes "APK гри"
+      - run: |
+          V=$(sed -n 's/.*versionName "\(.*\)"/\1/p' app/build.gradle)
+          echo "V=$V" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/debug/app-debug.apk "CubeArrows-$V.apk"
+      - run: gh release create "cube-v${{ github.run_number }}" "CubeArrows-$V.apk" --target "$GITHUB_SHA" --latest=false --title "Стрілки на кубику $V" --notes "APK гри"
         env:
           GH_TOKEN: ${{ github.token }}
