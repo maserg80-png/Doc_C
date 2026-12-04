@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
+        s.setMediaPlaybackRequiresUserGesture(false);
         // не даємо телефону примусово перефарбовувати гру в темну тему
         if (android.os.Build.VERSION.SDK_INT <= 32) s.setForceDark(WebSettings.FORCE_DARK_OFF);
         web.setForceDarkAllowed(false);
